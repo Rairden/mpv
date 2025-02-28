@@ -11,6 +11,8 @@ end
 
 function setLoopBoundaries()
 	local pos = mp.get_property_number("time-pos")
+	local paused = mp.get_property_bool("pause")
+
 	if not loopStart then
 		loopStart = pos
 		mp.osd_message("A-B loop start " .. formatTime(loopStart))
@@ -20,7 +22,12 @@ function setLoopBoundaries()
 		mp.command("set ab-loop-a " .. loopStart)
 		mp.command("set ab-loop-b " .. loopEnd)
 		mp.osd_message("A-B loop " .. formatTime(loopStart) .. " - " .. formatTime(loopEnd))
-		mp.command("seek " .. loopStart .. " absolute")
+
+		-- Only seek if playback is not paused
+		if not paused then
+			mp.command("seek " .. loopStart .. " absolute")
+		end
+
 		loopActive = true
 	else
 		mp.command("set ab-loop-a no")
@@ -46,7 +53,12 @@ function toggleLoop()
 		mp.command("set ab-loop-a " .. loopStart)
 		mp.command("set ab-loop-b " .. loopEnd)
 		mp.osd_message("A-B loop " .. formatTime(loopStart) .. " - " .. formatTime(loopEnd))
-		mp.command("seek " .. loopStart .. " absolute")
+
+		-- Only seek if playback is not paused
+		if not mp.get_property_bool("pause") then
+			mp.command("seek " .. loopStart .. " absolute")
+		end
+
 		loopActive = true
 	end
 end
