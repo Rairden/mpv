@@ -11,7 +11,7 @@ end
 
 function setLoopBoundaries()
 	local pos = mp.get_property_number("time-pos")
-	local paused = mp.get_property_bool("pause")
+	if not pos then return end
 
 	if not loopStart then
 		loopStart = pos
@@ -23,19 +23,19 @@ function setLoopBoundaries()
 		mp.command("set ab-loop-b " .. loopEnd)
 		mp.osd_message("A-B loop " .. formatTime(loopStart) .. " - " .. formatTime(loopEnd))
 
-		-- Only seek if playback is not paused
-		if not paused then
-			mp.command("seek " .. loopStart .. " absolute")
-		end
-
 		loopActive = true
 	else
-		mp.command("set ab-loop-a no")
-		mp.command("set ab-loop-b no")
-		mp.osd_message("Clear A-B loop")
-		loopStart = nil
-		loopEnd = nil
-		loopActive = false
+		clearLoop()
+	end
+end
+
+function checkAndSeekOnResume(_, paused)
+	if not loopActive or not loopStart or not loopEnd then return end
+
+	-- If unpausing exactly at B, seek back to A before resuming
+	local pos = mp.get_property_number("time-pos")
+	if not paused and math.abs(pos - loopEnd) < 0.05 then
+		mp.command("seek " .. loopStart .. " absolute")
 	end
 end
 
@@ -44,17 +44,15 @@ function toggleLoop()
 		mp.osd_message("No loop boundaries set")
 		return
 	end
+
 	if loopActive then
-		mp.command("set ab-loop-a no")
-		mp.command("set ab-loop-b no")
-		mp.osd_message("Clear A-B loop")
-		loopActive = false
+		clearLoop()
 	else
 		mp.command("set ab-loop-a " .. loopStart)
 		mp.command("set ab-loop-b " .. loopEnd)
 		mp.osd_message("A-B loop " .. formatTime(loopStart) .. " - " .. formatTime(loopEnd))
 
-		-- Only seek if playback is not paused
+		-- Seek to A only if playing
 		if not mp.get_property_bool("pause") then
 			mp.command("seek " .. loopStart .. " absolute")
 		end
@@ -62,6 +60,18 @@ function toggleLoop()
 		loopActive = true
 	end
 end
+
+function clearLoop()
+	mp.command("set ab-loop-a no")
+	mp.command("set ab-loop-b no")
+	mp.osd_message("Clear A-B loop")
+	loopStart = nil
+	loopEnd = nil
+	loopActive = false
+end
+
+-- Hook into pause event to check when resuming
+mp.observe_property("pause", "bool", checkAndSeekOnResume)
 
 mp.add_key_binding("l", "set_loop_boundaries", setLoopBoundaries)
 mp.add_key_binding("o", "toggle_loop", toggleLoop)
