@@ -1,128 +1,86 @@
 -- ab_loop_toggle.lua
---
--- This script adds a toggle function for A/B loops in mpv
--- It preserves the default behavior but allows toggling the loop on/off
-
 local mp = require 'mp'
-local msg = require 'mp.msg'
-local options = require 'mp.options'
 
--- Save the previous loop points
-local savedA = nil
-local savedB = nil
-local wasLooping = false
-local loopPointBSetWhilePaused = false
+-- Storage for the toggled-off loop points
+local saved_a = nil
+local saved_b = nil
 
--- Function to check if A/B loop is active
-local function isAbLoopActive()
-	local abLoopA = mp.get_property_number("ab-loop-a")
-	local abLoopB = mp.get_property_number("ab-loop-b")
-	
-	return abLoopA ~= nil and abLoopA ~= -1 and abLoopB ~= nil and abLoopB ~= -1
-end
+-- Helper to format and display the OSD messages based on state
+local function show_custom_osd(state)
+	local a = mp.get_property_number("ab-loop-a")
+	local b = mp.get_property_number("ab-loop-b")
+	local a_valid = (a ~= nil and a >= 0)
+	local b_valid = (b ~= nil and b >= 0)
 
--- Function to save current loop points
-local function saveLoopPoints()
-	savedA = mp.get_property_number("ab-loop-a")
-	savedB = mp.get_property_number("ab-loop-b")
-	wasLooping = isAbLoopActive()
-end
-
--- Function to restore saved loop points
-local function restoreLoopPoints()
-	if savedA ~= nil and savedB ~= nil then
-		mp.set_property_number("ab-loop-a", savedA)
-		mp.set_property_number("ab-loop-b", savedB)
-		
-		if wasLooping then
-			-- Only jump to A point if we're not paused
-			local isPaused = mp.get_property_bool("pause")
-			if not isPaused then
-				mp.commandv("seek", savedA, "absolute")
-			end
-			
-			-- Show OSD message with restored points
-			mp.osd_message("A: " .. mp.format_time(savedA) .. " B: " .. mp.format_time(savedB))
-		end
+	if state == "set_a" and a_valid then
+		mp.osd_message(string.format("A-B loop start: %s", mp.format_time(a)))
+	elseif state == "set_b" and a_valid and b_valid then
+		mp.osd_message(string.format("A-B loop: %s - %s", mp.format_time(a), mp.format_time(b)))
+	elseif state == "cleared" then
+		mp.osd_message("Clear A-B loop")
 	end
 end
 
--- Function to clear loop points
-local function clearLoopPoints()
-	mp.set_property_number("ab-loop-a", -1)
-	mp.set_property_number("ab-loop-b", -1)
-end
+-- Function: Standard Cycle (L key)
+local function ab_loop_cycle()
+	local a = mp.get_property_number("ab-loop-a")
+	local b = mp.get_property_number("ab-loop-b")
+	local pos = mp.get_property_number("time-pos")
 
--- Function to toggle A/B loop
-local function toggleAbLoop()
-	if isAbLoopActive() then
-		-- Save current loop points before clearing
-		saveLoopPoints()
-		clearLoopPoints()
-		mp.osd_message("AB-Loop cleared")
+	if pos == nil then return end 
+
+	local a_valid = (a ~= nil and a >= 0)
+	local b_valid = (b ~= nil and b >= 0)
+
+	if not a_valid then
+		-- Step 1: Set Point A
+		mp.set_property("ab-loop-b", "no")
+		mp.set_property_number("ab-loop-a", pos)
+		show_custom_osd("set_a")
+	elseif not b_valid then
+		-- Step 2: Set Point B
+		mp.set_property_number("ab-loop-b", pos)
+		-- Update memory for the 'o' toggle key
+		saved_a = a
+		saved_b = pos
+		show_custom_osd("set_b")
 	else
-		-- Restore previous loop points
-		restoreLoopPoints()
+		-- Step 3: Clear Loop
+		mp.set_property("ab-loop-a", "no")
+		mp.set_property("ab-loop-b", "no")
+		show_custom_osd("cleared")
 	end
 end
 
--- Override the default ab-loop command to handle our own OSD messages
-mp.register_script_message("osd-msg-ab-loop", function()
-	-- Get current state before changing
-	local oldA = mp.get_property_number("ab-loop-a")
-	local oldB = mp.get_property_number("ab-loop-b")
-	
-	-- Call the original function to set loop point without OSD
-	mp.commandv("no-osd", "ab-loop")
-	
-	-- Get new state after changing
-	local newA = mp.get_property_number("ab-loop-a")
-	local newB = mp.get_property_number("ab-loop-b")
-	
-	-- Check what changed and display appropriate message
-	if oldA ~= -1 and newA == -1 and oldB ~= -1 and newB == -1 then
-		-- Loop was cleared
-		mp.osd_message("AB-Loop cleared")
-	elseif oldA == -1 and newA ~= -1 and newB == -1 then
-		-- A point was set
-		mp.osd_message("A: " .. mp.format_time(newA))
-	elseif newA ~= -1 and oldB == -1 and newB ~= -1 then
-		-- B point was set
-		mp.osd_message("A: " .. mp.format_time(newA) .. " B: " .. mp.format_time(newB))
-	end
-	
-	-- Remember if we're paused when setting the first point
-	local isPaused = mp.get_property_bool("pause")
-	
-	-- If we set point A and B is not set yet
-	if newB == -1 and isPaused then
-		-- We're setting point A while paused and B is not yet set
-		loopPointBSetWhilePaused = true
-	else
-		loopPointBSetWhilePaused = false
-	end
-end)
+-- Function: Toggle (O key)
+local function toggle_ab_loop()
+	local a = mp.get_property_number("ab-loop-a")
+	local b = mp.get_property_number("ab-loop-b")
+	local is_active = (a ~= nil and a >= 0 and b ~= nil and b >= 0)
 
--- Wrap the default A point function to track state
-mp.add_forced_key_binding('l', 'ab_loop_setA_wrapped', function()
-	-- Call our script message instead of direct ab-loop command
-	mp.commandv('script-message', 'osd-msg-ab-loop')
-end)
-
--- Register the toggle function to key 'o'
-mp.add_key_binding('o', 'ab_loop_toggle', toggleAbLoop)
-
--- Listen for pause state changes
-mp.observe_property("pause", "bool", function(name, value)
-	if loopPointBSetWhilePaused and value == false then
-		-- We just unpaused after setting both A and B while paused
-		local abLoopA = mp.get_property_number("ab-loop-a")
-		local abLoopB = mp.get_property_number("ab-loop-b")
+	-- If a loop is active: TURN OFF and save points
+	if is_active then
+		saved_a = a
+		saved_b = b
+		mp.set_property("ab-loop-a", "no")
+		mp.set_property("ab-loop-b", "no")
+		show_custom_osd("cleared")
+	
+	-- If loop is off but we have saved points: TURN ON and Jump
+	elseif saved_a ~= nil and saved_b ~= nil then
+		mp.set_property_number("ab-loop-a", saved_a)
+		mp.set_property_number("ab-loop-b", saved_b)
 		
-		-- If we have a valid loop and just unpaused, jump to A
-		if abLoopA ~= -1 and abLoopB ~= -1 then
-			mp.commandv("seek", abLoopA, "absolute")
-			loopPointBSetWhilePaused = false
-		end
+		-- Jump to A and Play
+		mp.commandv("seek", saved_a, "absolute", "exact")
+		mp.set_property_bool("pause", false)
+		
+		show_custom_osd("set_b")
+	else
+		mp.osd_message("A-B Loop: no points saved")
 	end
-end)
+end
+
+-- Bind keys
+mp.add_forced_key_binding("l", "ab_loop_cycle", ab_loop_cycle)
+mp.add_key_binding("o", "ab_loop_toggle", toggle_ab_loop)
