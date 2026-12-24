@@ -38,4 +38,4 @@ function count_matches()
 	mp.osd_message("Found " .. count .. " files matching '" .. first_part .. "'")
 end
 
-mp.add_key_binding(nil, "count_matches", count_matches)
+mp.add_key_binding(nil, "count-matches", count_matches)
