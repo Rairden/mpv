@@ -82,5 +82,5 @@ local function toggle_ab_loop()
 end
 
 -- Bind keys
-mp.add_forced_key_binding("l", "ab_loop_cycle", ab_loop_cycle)
-mp.add_key_binding("o", "ab_loop_toggle", toggle_ab_loop)
+mp.add_forced_key_binding(nil, "ab-loop-cycle", ab_loop_cycle)
+mp.add_key_binding(nil, "ab-loop-toggle", toggle_ab_loop)
